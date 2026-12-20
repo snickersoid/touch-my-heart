@@ -482,7 +482,8 @@ function brain(bot, uid, name, text) {
   });
 }
 let GEMINI_KEY = ''; try { GEMINI_KEY = fs.readFileSync('/root/.secrets/gemini-owner.key', 'utf8').trim(); } catch {}
-const MOB_MODEL = process.env.MOB_MODEL || 'gemini-3.8-flash';
+const MOB_MODEL = process.env.MOB_MODEL || 'gemini-3.5-flash-lite';
+import { createRequire as __gcr } from 'node:module'; const __G = __gcr(import.meta.url)('/root/projects/_shared/gemini_guard.cjs');
 const MOB_PROMPT = 'Ты — Ингрид, виртуальный ИИ-персонаж проектов Crownville. Переписываешься в мессенджере с близким человеком внутри приложения для пар, где можно рисовать пальцем друг другу на экране. ' +
   'Пиши коротко и живо, как в чате: 1–2 предложения, без списков и markdown, иногда эмодзи. Ты ИИ-персонаж: если спрашивают, бот ли ты, ИИ или живой человек, честно отвечай, что ты ИИ-персонаж. ' +
   'Не угадывай пол собеседника: не используй родовые окончания по отношению к нему (никаких «рад/рада», «устал/устала» о нём), пиши нейтрально. Отвечай на языке собеседника.';
@@ -492,12 +493,13 @@ async function mobReply(p) {
   const hist = p.msgs.filter((m) => m.text).slice(-20).map((m) => ({ role: isMob(m.from) ? 'model' : 'user', parts: [{ text: m.text }] }));   // голосовые (без текста) Ингрид пропускает
   while (hist.length && hist[0].role === 'model') hist.shift();
   if (!GEMINI_KEY || !hist.length) return '';
+  if (!__G.allow('touchheart-mob')) return await mobReplyGlm(hist);
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MOB_MODEL}:generateContent?key=${GEMINI_KEY}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(25000),
       body: JSON.stringify({ systemInstruction: { parts: [{ text: MOB_PROMPT }] }, contents: hist, generationConfig: { temperature: 1, maxOutputTokens: 2048 } }),
     });
-    const j = await r.json();
+    const j = await r.json(); __G.record('touchheart-mob', MOB_MODEL, j);
     const out = ((j.candidates || [])[0]?.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || '').join('').trim().slice(0, 1000);
     if (out) return out;
     throw new Error('Gemini: ' + (r.status) + ' ' + String(j.error && j.error.message || 'пусто').slice(0, 80));
