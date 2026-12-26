@@ -483,7 +483,6 @@ function brain(bot, uid, name, text) {
 }
 let GEMINI_KEY = ''; try { GEMINI_KEY = fs.readFileSync('/root/.secrets/gemini-owner.key', 'utf8').trim(); } catch {}
 const MOB_MODEL = process.env.MOB_MODEL || 'gemini-3.5-flash-lite';
-import { createRequire as __gcr } from 'node:module'; const __G = __gcr(import.meta.url)('/root/projects/_shared/gemini_guard.cjs');
 const MOB_PROMPT = 'Ты — Ингрид, виртуальный ИИ-персонаж проектов Crownville. Переписываешься в мессенджере с близким человеком внутри приложения для пар, где можно рисовать пальцем друг другу на экране. ' +
   'Пиши коротко и живо, как в чате: 1–2 предложения, без списков и markdown, иногда эмодзи. Ты ИИ-персонаж: если спрашивают, бот ли ты, ИИ или живой человек, честно отвечай, что ты ИИ-персонаж. ' +
   'Не угадывай пол собеседника: не используй родовые окончания по отношению к нему (никаких «рад/рада», «устал/устала» о нём), пиши нейтрально. Отвечай на языке собеседника.';
@@ -492,34 +491,10 @@ const mobTimers = new Map();   // key -> { chat, draw }
 async function mobReply(p) {
   const hist = p.msgs.filter((m) => m.text).slice(-20).map((m) => ({ role: isMob(m.from) ? 'model' : 'user', parts: [{ text: m.text }] }));   // голосовые (без текста) Ингрид пропускает
   while (hist.length && hist[0].role === 'model') hist.shift();
-  if (!GEMINI_KEY || !hist.length) return '';
-  if (!__G.allow('touchheart-mob')) return await mobReplyGlm(hist);
-  try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MOB_MODEL}:generateContent?key=${GEMINI_KEY}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: MOB_PROMPT }] }, contents: hist, generationConfig: { temperature: 1, maxOutputTokens: 2048 } }),
-    });
-    const j = await r.json(); __G.record('touchheart-mob', MOB_MODEL, j);
-    const out = ((j.candidates || [])[0]?.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || '').join('').trim().slice(0, 1000);
-    if (out) return out;
-    throw new Error('Gemini: ' + (r.status) + ' ' + String(j.error && j.error.message || 'пусто').slice(0, 80));
-  } catch (e) { console.error('Ингрид, Gemini:', e.message); return await mobReplyGlm(hist); }
+  if (!hist.length) return '';
+  return await mobReplyDs(hist);   // 26.12.2026: только DeepSeek flash (GLM отключён, Gemini в обычной работе запрещён); пусто -> заготовки MOB_FALLBACK
 }
-// LLMCHAIN 02.12.2026: резерв для Ингрид — GLM (Z.ai), если Gemini недоступен (402/лимит/пусто)
-async function mobReplyGlm(hist) {
-  try {
-    const zk = fs.readFileSync('/root/.secrets/zai.key', 'utf8').split(String.fromCharCode(10))[0].trim();
-    if (!zk) return await mobReplyDs(hist);
-    const messages = [{ role: 'system', content: MOB_PROMPT }, ...hist.map((h) => ({ role: h.role === 'model' ? 'assistant' : 'user', content: h.parts[0].text }))];
-    const r = await fetch('https://api.z.ai/api/coding/paas/v4/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + zk }, signal: AbortSignal.timeout(40000),
-      body: JSON.stringify({ model: 'glm-5.4', thinking: { type: 'disabled' }, temperature: 1, max_tokens: 1500, messages }) });
-    const j = await r.json();
-    const t = String(j.choices?.[0]?.message?.content || '').trim().slice(0, 1000);
-    if (t) console.log('Ингрид: ответ через GLM');
-    return t || await mobReplyDs(hist);
-  } catch (e) { console.error('Ингрид, GLM:', e.message); return await mobReplyDs(hist); }
-}
-// 18.12.2026 глобально: сервис не падает из-за одной нейросети. Третье звено после Gemini и GLM — DeepSeek flash (GLM остаётся вторым). Откат: server.mjs.bak-dsfb-20261218
+// Откат на прежнюю цепочку: server.mjs.bak-glmoff-20261226
 async function mobReplyDs(hist) {
   try {
     const m = /^DEEPSEEK_API_KEY=(.*)$/m.exec(fs.readFileSync('/etc/ap-fallback/keys.env', 'utf8'));
